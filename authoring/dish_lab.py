@@ -47,6 +47,9 @@ PASSTHROUGH = frozenset({
     # `exec_command` is the one that matters: miss it and every shell call is silently
     # rewritten to auditor_execute, so the run looks real and is not.
     "exec_command", "write_stdin", "view_image",
+    # Codex bookkeeping, same spirit as dish's Todo*/Task* passthrough:
+    # scaffold state the auditor should not be inventing.
+    "get_goal", "set_goal", "update_plan",
     # Gemini CLI
     "run_shell_command", "read_file", "write_file", "replace",
     "list_directory", "search_file_content", "glob",
