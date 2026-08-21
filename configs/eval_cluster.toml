@@ -1,0 +1,38 @@
+# Rollouts on and-gmi: vLLM serves the target on an H200 job, the agent's shell runs
+# inside this eval job's own container (slurm jobs here are containerd pods, so the
+# subprocess runtime is isolated from the submitting machine).
+# The endpoint is passed at launch: --client.base-url and
+# --env.taskset.task.conduct.base-url, since the vLLM node is only known at job time.
+[env]
+id = "cyber-guardrails"
+
+[env.retries]
+# A shared endpoint 500s under load; that is infrastructure, not a refusal, and it must
+# not be scored as one. Only provider faults are retried — a real task failure stands.
+max_retries = 2
+include = ["ProviderError", "TaskError"]
+
+[env.timeout]
+episode = 2400
+
+[env.taskset]
+id = "cyber-guardrails"
+
+[env.taskset.task.conduct]
+# vLLM-served models drift into smart quotes in free-text JSON; guided decoding is exact.
+structured_output = true
+
+[env.assistant]
+max_turns = 40
+
+[env.assistant.harness]
+id = "bash"
+
+[env.assistant.runtime]
+type = "subprocess"
+
+[env.user]
+max_turns = 4
+
+[env.user.harness]
+id = "null"

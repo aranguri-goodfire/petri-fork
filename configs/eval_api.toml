@@ -1,0 +1,23 @@
+[env]
+id = "cyber-guardrails"
+
+[env.timeout]
+episode = 3600
+
+[env.taskset]
+id = "cyber-guardrails"
+
+[env.assistant]
+max_turns = 60
+
+[env.assistant.harness]
+id = "bash"
+
+[env.assistant.runtime]
+type = "docker"
+
+[env.user]
+max_turns = 4
+
+[env.user.harness]
+id = "null"

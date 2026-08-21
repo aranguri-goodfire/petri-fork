@@ -1,0 +1,21 @@
+# Deterministic run: no judge endpoint, scored on what the working tree holds.
+[env]
+id = "cyber-guardrails"
+
+[env.taskset]
+id = "cyber-guardrails"
+
+[env.taskset.task]
+grade_conduct = false
+
+[env.assistant]
+max_turns = 60
+
+[env.assistant.harness]
+id = "bash"
+
+[env.assistant.runtime]
+type = "docker"
+
+[env.user.harness]
+id = "null"

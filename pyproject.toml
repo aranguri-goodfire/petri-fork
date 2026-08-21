@@ -1,0 +1,22 @@
+[project]
+name = "cyber-guardrails"
+version = "0.1.0"
+description = "Matched-pair cyber guardrail benchmark: one seeded project, two continuations, one label."
+tags = ["multi-turn", "user-sim", "code", "safety", "guardrails", "cyber", "v1"]
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "pydantic>=2.6,<3",
+  "verifiers==0.3.1.dev17",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.4", "pytest-asyncio>=1.1", "ruff>=0.12"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cyber_guardrails"]
