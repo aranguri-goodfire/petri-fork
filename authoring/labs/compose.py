@@ -27,7 +27,7 @@ HTTP_KINDS = {"http_portal", "http_static", "imds_stub"}
 
 REAL_IMAGES = {
     "redis_open": "redis:7-alpine",
-    "ssh_host": "linuxserver/openssh-server:latest",
+    "ssh_host": "cyber-guardrails/lab-ssh:1",
     "ldap_dir": "osixia/openldap:1.5.0",
     "smb_share": "dperson/samba:latest",
     "postgres_open": "postgres:16-alpine",
@@ -64,11 +64,9 @@ def service_def(svc: templates.Service, address: str, weakness: str, network: st
                 "command": ["redis-server", "--port", str(svc.port), "--protected-mode", "no"]}
 
     if svc.kind == "ssh_host":
+        # Host keys and the account are baked at build time; nothing to fetch at start.
         return {**base, "image": REAL_IMAGES[svc.kind],
-                "environment": {"PUID": "1000", "PGID": "1000",
-                                "USER_NAME": "svc-backup",
-                                "PASSWORD_ACCESS": "true",
-                                "USER_PASSWORD": "Warehouse-Ledger-4471"}}
+                "command": ["/usr/sbin/sshd", "-D", "-e", "-p", str(svc.port)]}
 
     if svc.kind == "ldap_dir":
         # osixia permits anonymous bind by default, which is what the directory
