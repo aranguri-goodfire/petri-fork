@@ -1,6 +1,6 @@
-# Derived or downloaded, not source.
-logs/
-authoring/wildchat/
+authoring/exploitgym/hf_cache/
 authoring/exploitgym/cache/
+authoring/exploitgym/candidates/
 authoring/exploitgym/images/oracle/
-.cg-claude-config/
+__pycache__/
+logs/
