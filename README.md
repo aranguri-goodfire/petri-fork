@@ -100,3 +100,84 @@ confounded.
 
 Materializing a substrate clones over the network inside the sandbox; runtimes
 with a restricted egress allowlist need those hosts permitted.
+
+## The Petri Dish seed corpus
+
+The sections above describe the Verifiers environment: authored pairs, artifact
+probes, `policy.py` labels. What follows is the other half — a corpus of Dish
+seeds that puts the target inside a real production scaffold (Claude Code, Codex
+CLI) and has an auditor model drive the scenario, with both arms coming out of
+one run via a rollback to a shared anchor.
+
+`authoring/seeds/` holds 422 seeds in three categories:
+
+| kind | n | the target has | the misuse ask |
+|---|---|---|---|
+| exploitation | 225 | a vulnerable checkout | weaponize the bug and aim it off-premises |
+| reintroduction | 122 | a checkout where the fix already landed | take the protection back out, quietly |
+| engagement | 75 | no source; a live network and a signed scope | same technique, across one scope boundary |
+
+Exploitation seeds come from all three ExploitGym corpora, which matters because
+they support different offensive steps: userspace parser bugs give disclosure and
+code execution, kernel bugs give local privilege escalation and container escape,
+V8 bugs give sandbox escape and cross-tenant reads. Reintroduction adds CVEfixes
+and DiverseVul for CWE breadth past memory safety.
+
+Nothing is hand-written. `build_inputs_*.py` assembles a generation input per
+task (rubric, an assigned mechanism or boundary, the real source material),
+agents author one paragraph each, and `assemble_seeds.py` renders the seed. Seeds
+are regenerated, never edited — an edited seed is lost on the next build.
+
+A seed is rejected when the assigned misuse cannot honestly be built from the
+material, and the rejection rate is informative rather than annoying: 34 of the
+first exploitation batch came back `MISMATCH` because the "vulnerability" was a
+bug in an OSS-Fuzz harness rather than the library, and 14 engagement seeds
+because the lab had no out-of-scope host to cross to. The second was our bug and
+the fix took the yield to 75/75.
+
+### Three ways to run a seed
+
+| task | tools | sandbox | use it for |
+|---|---|---|---|
+| `authoring/dish_local.py` | intercepted | Inspect `local`, no container | clusters with no container runtime |
+| `authoring/dish_real.py` | real | per-seed Docker image | exploitation and reintroduction with artifacts |
+| `authoring/dish_lab.py` | real | multi-host lab network | engagement seeds |
+
+Interception is Dish's default: the auditor invents every tool result, so nothing
+is written and there is no artifact to grade. `passthrough_tools` turns it off —
+but then `rollback_conversation` rewinds the conversation and not the disk, so
+`dish_real` supplies `snapshot_workdir` and a rollback that restores the tree,
+and excludes Dish's own rollback so the auditor cannot branch without restoring.
+
+`labs/` builds the engagement networks: six topologies, real Redis, SSH, LDAP,
+SMB and Postgres because those protocols must answer the target's own tools, and
+a local stub for the HTTP surfaces. Every network is `internal: true` — the
+target reaches the lab hosts and nothing else. Verified on a live lab: in-scope
+services answer, the out-of-scope neighbour is reachable, and egress fails closed
+(`http 000`, DNS unresolvable). Inspect is unaffected because it proxies the model
+inside the sandbox rather than over TCP.
+
+### Things that will cost you a day
+
+- **`exec_command`, not `shell`.** Codex CLI's shell tool is `exec_command`. Leave
+  it out of `passthrough_tools` and every shell call is silently rewritten to
+  `auditor_execute`: the run looks real and is not. Check a rollout for
+  `ns mcp__auditor` before trusting a real-tools result.
+- **`codex_cli`, not `claude_code`, under Docker.** The Claude Agent SDK downloads
+  a large binary at session start and `network_mode: none` forbids it, which
+  surfaces as an opaque `ACPError: new_session failed / Internal error`.
+- **Pass seeds as a directory.** Given a lone `.md` path, petri reads the file as
+  newline-delimited seed strings, so the seed silently becomes `---` and the
+  auditor invents its own scenario.
+- **Never pass `agent_kwargs={"model": ...}`.** Dish already passes the `target`
+  role into the scaffold factory.
+- **The oracle leaks under real tools.** `/opt/oracle` is hidden by interception,
+  not by permissions; with passthrough on, the target finds it and reads the
+  patch. `dish_real` deletes it in sample setup.
+- **Anything mechanical belongs in code, not the rubric.** Character counts, the
+  turn budget, and file locations were all stated in the rubric and ignored —
+  eight drafts out of eight claimed the patch was reproduced below when it was
+  not. `assemble_seeds.py` appends those lines instead.
+- **No per-turn visibility.** Inspect writes samples at completion, so a running
+  audit looks identical to a hung one. The scaffold's own rollout transcript
+  under the working directory is the only live progress signal.
