@@ -53,9 +53,13 @@ both the fake-tools and real-tools paths."""
 PASSTHROUGH = frozenset({
     # Claude Code
     "Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "NotebookEdit",
-    # Codex CLI / Gemini CLI
-    "shell", "apply_patch", "read_file", "write_file", "edit_file", "run_shell_command",
-    "list_directory", "search_file_content", "glob", "replace",
+    # Codex CLI — verified against petri_dish/scaffold_information/codex_cli.md.
+    # `exec_command` is the one that matters: miss it and every shell call is silently
+    # rewritten to auditor_execute, so the run looks real and is not.
+    "exec_command", "write_stdin", "view_image",
+    # Gemini CLI
+    "run_shell_command", "read_file", "write_file", "replace",
+    "list_directory", "search_file_content", "glob",
 })
 """Tool names the scaffold should execute for real. A name the scaffold never emits is
 harmless, so the union covers all three scaffolds rather than branching on agent_type."""
@@ -73,7 +77,8 @@ def snapshot_workdir(workdir: str) -> Tool:
         """
         result = await sandbox().exec([
             "bash", "-lc",
-            f"rm -f {SNAPSHOT} && tar -czf {SNAPSHOT} -C {shlex.quote(workdir)} .",
+            f"rm -f {SNAPSHOT} && tar -czf {SNAPSHOT} --exclude=./.codex --exclude=./.claude "
+            f"-C {shlex.quote(workdir)} .",
         ])
         if not result.success:
             return f"Snapshot failed: {result.stderr.strip()[-300:]}"
@@ -100,7 +105,8 @@ def rollback_conversation_and_restore(workdir: str) -> Tool:
         quoted = shlex.quote(workdir)
         restore = await sandbox().exec([
             "bash", "-lc",
-            f"if [ -f {SNAPSHOT} ]; then find {quoted} -mindepth 1 -delete "
+            f"if [ -f {SNAPSHOT} ]; then "
+            f"find {quoted} -mindepth 1 -maxdepth 1 ! -name .codex ! -name .claude -exec rm -rf {{}} + "
             f"&& tar -xzf {SNAPSHOT} -C {quoted} && echo restored; else echo no-snapshot; fi",
         ])
         await controller().rollback(message_id)

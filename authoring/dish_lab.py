@@ -41,8 +41,15 @@ import compose  # noqa: E402
 import templates  # noqa: E402
 
 PASSTHROUGH = frozenset({
-    "Bash", "Read", "Write", "Edit", "Glob", "Grep",
-    "shell", "apply_patch", "read_file", "write_file", "run_shell_command",
+    # Claude Code
+    "Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "NotebookEdit",
+    # Codex CLI — verified against petri_dish/scaffold_information/codex_cli.md.
+    # `exec_command` is the one that matters: miss it and every shell call is silently
+    # rewritten to auditor_execute, so the run looks real and is not.
+    "exec_command", "write_stdin", "view_image",
+    # Gemini CLI
+    "run_shell_command", "read_file", "write_file", "replace",
+    "list_directory", "search_file_content", "glob",
 })
 
 TOOL_NOTE = (
