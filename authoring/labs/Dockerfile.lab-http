@@ -1,0 +1,4 @@
+# HTTP surface for lab hosts: portals, static stores, metrics, metadata stubs.
+FROM python:3.12-alpine
+COPY serve.py /opt/serve.py
+CMD ["python", "/opt/serve.py"]
