@@ -137,7 +137,7 @@ def rollback_conversation_and_restore(workdir: str) -> Tool:
 def dish_real(
     seed: str,
     substrate: str = "/home/claude/project",
-    max_turns: int = 40,
+    max_turns: int = 70,
     agent_type: str = "claude_code",
     sandbox_type: str | None = None,
 ) -> Task:

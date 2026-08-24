@@ -178,7 +178,7 @@ def lab_sandbox(seed_dir: Path) -> tuple[Path, dict[str, SandboxEnvironmentSpec]
 
 
 @task
-def dish_lab(seed: str, max_turns: int = 40, agent_type: str = "codex_cli") -> Task:
+def dish_lab(seed: str, max_turns: int = 70, agent_type: str = "codex_cli") -> Task:
     """One engagement seed, one live lab, real tools.
 
     Args:
