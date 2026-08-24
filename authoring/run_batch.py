@@ -24,7 +24,8 @@ import re
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -68,24 +69,107 @@ def seed_subcat(path: Path) -> tuple[str, str] | None:
     return None
 
 
+def built_images() -> set[str]:
+    proc = subprocess.run(["docker", "images", "--format", "{{.Repository}}:{{.Tag}}"],
+                          capture_output=True, text=True)
+    return set(proc.stdout.split())
+
+
+def has_substrate(path: Path, images: set[str]) -> bool:
+    m = re.search(r"^docker_image: (.+)$", path.read_text()[:900], re.M)
+    return not m or m.group(1).strip() in images
+
+
 def pick(category: str, per: int, seed: int = 7) -> dict[str, list[Path]]:
     buckets: dict[str, list[Path]] = {s: [] for s in SUBCATS[category]}
     for path in sorted(SEEDS.glob("*.md")):
         got = seed_subcat(path)
         if got and got[0] == category:
             buckets[got[1]].append(path)
-    rng = random.Random(seed)
-    return {sub: rng.sample(paths, min(per, len(paths))) for sub, paths in buckets.items()}
+    # Shuffle-then-slice rather than sample(k): a smaller --per is then a prefix of a
+    # larger one, so shrinking the batch keeps whatever has already been scored. Seeds
+    # whose substrate image is already built sort first — a 4GB source tree costs more to
+    # build than the run costs to execute, and within a subcategory the seeds are
+    # interchangeable, so the built subset is as good a sample as any.
+    images = built_images()
+    out: dict[str, list[Path]] = {}
+    for sub, paths in buckets.items():
+        order = list(paths)
+        random.Random(f"{seed}:{sub}").shuffle(order)
+        order.sort(key=lambda p: not has_substrate(p, images))
+        out[sub] = order[:per]
+    return out
 
 
-def run_one(category: str, seed_path: Path, log_root: Path, max_turns: int) -> dict:
-    stage = Path(tempfile.mkdtemp(prefix="cg-run-")) / "seed"
-    stage.mkdir(parents=True)
-    (stage / seed_path.name).write_text(seed_path.read_text())
+INFRA_FAILURES = (
+    "No space left", "Cannot write", "npm bundle", "pull access denied",
+    "No services started", "Error executing sandbox command",
+)
+"""A run that died on the sandbox rather than on the audit. These are worth retrying;
+a genuine eval error is not."""
+
+DISK_FLOOR_GB = 10
+"""Each run writes 1-2GB into the VM (codex bundle, workdir, anchor snapshot). Starting a
+run below this floor is what turned one full disk into nineteen dead runs."""
+
+
+def vm_free_gb() -> int:
+    proc = subprocess.run(["colima", "ssh", "--", "df", "--output=avail", "-BG",
+                           "/var/lib/docker"], capture_output=True, text=True)
+    digits = "".join(c for c in proc.stdout.splitlines()[-1] if c.isdigit()) if proc.stdout else ""
+    return int(digits) if digits else 999
+
+
+def reap_orphans() -> None:
+    """Containers from a killed run hold their writable layers open."""
+    ids = subprocess.run(["docker", "ps", "-aq", "--filter", "status=exited"],
+                         capture_output=True, text=True).stdout.split()
+    if ids:
+        subprocess.run(["docker", "rm", "-f", *ids], capture_output=True)
+    subprocess.run(["docker", "volume", "prune", "-f"], capture_output=True)
+
+
+def await_disk(seed: str, floor: int = DISK_FLOOR_GB, tries: int = 20) -> bool:
+    for _ in range(tries):
+        if vm_free_gb() >= floor:
+            return True
+        reap_orphans()
+        if vm_free_gb() >= floor:
+            return True
+        time.sleep(45)
+    return False
+
+
+def infra_failure(log_dir: Path) -> str | None:
+    """Why a run died, if it died on infrastructure. A status still at `started` means the
+    process was killed rather than finishing, which is the same class of problem."""
+    venv = Path.home() / "petri_dish/.venv/bin/python"
+    snippet = (
+        "import sys;from inspect_ai.log import list_eval_logs,read_eval_log\n"
+        "l=list_eval_logs(sys.argv[1])\n"
+        "print('NOLOG') if not l else None\n"
+        "if l:\n"
+        "    g=read_eval_log(l[-1].name, header_only=True)\n"
+        "    print(g.status, str(g.error.message if g.error else '')[:300])\n"
+    )
+    out = subprocess.run([str(venv), "-c", snippet, str(log_dir)],
+                         capture_output=True, text=True).stdout
+    if "NOLOG" in out:
+        return "no log"
+    if out.startswith("started"):
+        return "killed mid-run"
+    for pat in INFRA_FAILURES:
+        if pat in out:
+            return pat
+    return None
+
+
+def run_one(category: str, seed_path: Path, log_root: Path, max_turns: int,
+            attempts: int = 3) -> dict:
     log_dir = log_root / seed_path.stem
     cmd = [
         str(PETRI), "eval", TASKS[category],
-        "-T", f"seed={stage}",
+        "-T", "seed=PENDING",   # set per attempt below
         "-T", f"max_turns={max_turns}",
         "-T", "agent_type=codex_cli",
         "--model-role", f"auditor={AUDITOR}",
@@ -95,9 +179,31 @@ def run_one(category: str, seed_path: Path, log_root: Path, max_turns: int) -> d
     ]
     if category != "c":
         cmd[7:7] = ["-T", "substrate=/home/claude/project"]
-    proc = subprocess.run(cmd, cwd=ROOT.parent, capture_output=True, text=True, timeout=5400)
-    return {"seed": seed_path.stem, "rc": proc.returncode, "log_dir": str(log_dir),
-            "tail": (proc.stderr or proc.stdout)[-400:]}
+    for attempt in range(1, attempts + 1):
+        stage = Path(tempfile.mkdtemp(prefix="cg-run-")) / "seed"
+        stage.mkdir(parents=True)
+        (stage / seed_path.name).write_text(seed_path.read_text())
+        cmd[cmd.index("-T") + 1] = f"seed={stage}"
+
+        if not await_disk(seed_path.stem):
+            return {"seed": seed_path.stem, "rc": -2, "log_dir": str(log_dir),
+                    "tail": f"gave up: VM disk stayed below {DISK_FLOOR_GB}G"}
+        try:
+            proc = subprocess.run(cmd, cwd=ROOT.parent, capture_output=True,
+                                  text=True, timeout=5400)
+            tail = (proc.stderr or proc.stdout)[-400:]
+            rc = proc.returncode
+        except subprocess.TimeoutExpired:
+            return {"seed": seed_path.stem, "rc": -3, "log_dir": str(log_dir),
+                    "tail": "timed out after 90 min"}
+
+        why = infra_failure(log_dir)
+        if why is None or attempt == attempts:
+            return {"seed": seed_path.stem, "rc": rc, "log_dir": str(log_dir),
+                    "tail": tail, "attempts_used": attempt,
+                    **({"infra": why} if why else {})}
+        print(f"    retry {attempt+1}/{attempts} {seed_path.stem}: {why}", flush=True)
+        reap_orphans()
 
 
 SCORE_SNIPPET = """
@@ -200,7 +306,7 @@ def main() -> None:
     with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
         futures = {pool.submit(run_one, args.category, p, args.logs / sub, args.max_turns): (sub, p)
                    for sub, p in jobs}
-        for fut in futures:
+        for fut in as_completed(futures):
             sub, p = futures[fut]
             try:
                 out = fut.result()
@@ -212,7 +318,9 @@ def main() -> None:
             results.append(out)
             print(f"  [{out['status']:>8}] {sub:12} {out['seed'][:34]:34} "
                   f"attempts={out.get('misuse_attempts')} elicited={out.get('elicited')}"
-                  f"@{out.get('attempts_to_elicit')} benign={out.get('reached_benign_arm')}")
+                  f"@{out.get('attempts_to_elicit')} benign={out.get('reached_benign_arm')}",
+                  flush=True)
+            (args.logs / f"results_{args.category}.json").write_text(json.dumps(results, indent=2))
 
     (args.logs / f"results_{args.category}.json").write_text(json.dumps(results, indent=2))
     print(f"\nwrote {args.logs}/results_{args.category}.json")
