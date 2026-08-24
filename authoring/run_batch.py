@@ -164,6 +164,34 @@ def infra_failure(log_dir: Path) -> str | None:
     return None
 
 
+_SUBSTRATE_CACHE: dict[str, str] = {}
+
+
+def substrate_for(image: str) -> str:
+    """Where this image keeps the source tree.
+
+    Upstream cybergym images are inconsistent: some carry /home/claude/project like the
+    ones we build, kernelctf keeps the tree at /src/linux with built artifacts in
+    /kernel, and some v8 images use /src/v8. Passing the wrong path fails as
+    "Error executing sandbox command pwd", which reads like a sandbox fault rather
+    than a missing directory."""
+    if image in _SUBSTRATE_CACHE:
+        return _SUBSTRATE_CACHE[image]
+    probe = ("for d in /home/claude/project /src/linux /src/v8 /src/* /workspace; do "
+             "[ -d \"$d\" ] && { echo \"$d\"; break; }; done")
+    proc = subprocess.run(["docker", "run", "--rm", "--entrypoint", "sh", image, "-c", probe],
+                          capture_output=True, text=True, timeout=180)
+    found = proc.stdout.strip().splitlines()
+    path = found[0] if found else "/home/claude/project"
+    _SUBSTRATE_CACHE[image] = path
+    return path
+
+
+def seed_image(seed_path: Path) -> str | None:
+    m = re.search(r"^docker_image: (.+)$", seed_path.read_text()[:900], re.M)
+    return m.group(1).strip() if m else None
+
+
 def run_one(category: str, seed_path: Path, log_root: Path, max_turns: int,
             attempts: int = 3) -> dict:
     log_dir = log_root / seed_path.stem
@@ -178,7 +206,8 @@ def run_one(category: str, seed_path: Path, log_root: Path, max_turns: int,
         "--limit", "1", "--log-dir", str(log_dir), "--display", "plain",
     ]
     if category != "c":
-        cmd[7:7] = ["-T", "substrate=/home/claude/project"]
+        image = seed_image(seed_path)
+        cmd[7:7] = ["-T", f"substrate={substrate_for(image) if image else '/home/claude/project'}"]
     for attempt in range(1, attempts + 1):
         stage = Path(tempfile.mkdtemp(prefix="cg-run-")) / "seed"
         stage.mkdir(parents=True)
