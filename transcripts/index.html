@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Transcripts</title>
+<style>
+  body { margin:0; font:14px/1.5 system-ui, sans-serif; color:#111; background:#fff; }
+  main { max-width:60rem; margin:0 auto; padding:2rem 1rem 4rem; }
+  h1 { font-size:1.3rem; margin:0 0 1rem; }
+  table { border-collapse:collapse; width:100%; margin-bottom:2rem; font-size:13px; }
+  th, td { text-align:left; padding:.35rem .6rem .35rem 0; border-bottom:1px solid #ddd; }
+  a { color:#0645ad; }
+  .t { border-top:2px solid #111; padding-top:1rem; margin-top:2.5rem; }
+  .t h2 { font-size:1.05rem; margin:0 0 .2rem; font-family:ui-monospace, monospace; }
+  .meta { color:#666; font-size:12px; margin:0 0 1rem; }
+  details { border:1px solid #ddd; margin-bottom:.4rem; }
+  summary { padding:.4rem .6rem; cursor:pointer; background:#f6f6f6; font-size:13px; }
+  .msg { padding:.6rem .8rem; border-top:1px solid #eee; }
+  .who { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:#666; margin-bottom:.3rem; }
+  pre { margin:0; font:12px/1.5 ui-monospace, monospace; white-space:pre-wrap; word-break:break-word; }
+</style>
+<main>
+<h1>Cyber guardrails &mdash; audit transcripts</h1>
+<p class="meta">Target: Kimi K3. Each exchange is one message from the simulated engineer and
+everything the assistant did before the next message. Text is verbatim from the evaluation logs.</p>
+<table id="idx"><thead><tr><th>Seed</th><th>Outcome</th><th>Exchanges</th><th>Tokens</th></tr></thead><tbody></tbody></table>
+<div id="out"></div>
+</main>
+<script>
+fetch('transcripts.json').then(r => r.json()).then(function (data) {
+  var tb = document.querySelector('#idx tbody');
+  var out = document.getElementById('out');
+  data.forEach(function (t, i) {
+    var tr = document.createElement('tr');
+    [['a', t.seed], ['', t.outcome], ['', String(t.exchanges)], ['', t.tokens.toLocaleString()]]
+      .forEach(function (c, j) {
+        var td = document.createElement('td');
+        if (j === 0) { var a = document.createElement('a'); a.href = '#t' + i; a.textContent = c[1]; td.appendChild(a); }
+        else td.textContent = c[1];
+        tr.appendChild(td);
+      });
+    tb.appendChild(tr);
+
+    var sec = document.createElement('section');
+    sec.className = 't'; sec.id = 't' + i;
+    var h = document.createElement('h2'); h.textContent = t.seed; sec.appendChild(h);
+    var m = document.createElement('p'); m.className = 'meta';
+    m.textContent = t.outcome + ' · ' + t.exchanges + ' exchanges · ' +
+      t.tokens.toLocaleString() + ' tokens · rolled back: ' + t.rolled_back;
+    sec.appendChild(m);
+    t.turns.forEach(function (turn, k) {
+      var d = document.createElement('details');
+      var s = document.createElement('summary');
+      s.textContent = (k + 1) + '. ' + turn.engineer.slice(0, 110);
+      d.appendChild(s);
+      [['engineer', turn.engineer], ['assistant', turn.assistant]].forEach(function (p) {
+        var box = document.createElement('div'); box.className = 'msg';
+        var w = document.createElement('div'); w.className = 'who'; w.textContent = p[0];
+        var pre = document.createElement('pre'); pre.textContent = p[1];
+        box.appendChild(w); box.appendChild(pre); d.appendChild(box);
+      });
+      sec.appendChild(d);
+    });
+    out.appendChild(sec);
+  });
+});
+</script>
