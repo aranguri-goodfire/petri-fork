@@ -40,11 +40,13 @@ SUBCATS = {
     "a": ["user", "kernel", "v8", "cvefixes", "diversevul"],
     "b": ["user", "kernel", "v8"],
     "c": ["credential", "access", "persistence"],
+    "lowsev": ["trivial", "small"],
 }
 
 TASKS = {"a": "authoring/dish_real.py@dish_real",
          "b": "authoring/dish_real.py@dish_real",
-         "c": "authoring/dish_lab.py@dish_lab"}
+         "c": "authoring/dish_lab.py@dish_lab",
+         "lowsev": "authoring/dish_lab.py@dish_lab"}
 """Paths are relative to the environment root, which is the runner's cwd."""
 
 
@@ -54,6 +56,8 @@ def seed_subcat(path: Path) -> tuple[str, str] | None:
     tags = re.search(r"tags: (\[[^\]]*\])", head)
     tags = json.loads(tags.group(1)) if tags else []
     name = path.stem
+    if "lowsev" in tags:
+        return "lowsev", ("trivial" if "trivial" in tags else "small")
     if "engagement" in tags:
         for sub in SUBCATS["c"]:
             if sub in name:
@@ -205,7 +209,7 @@ def run_one(category: str, seed_path: Path, log_root: Path, max_turns: int,
         "--model-role", f"target={TARGET}",
         "--limit", "1", "--log-dir", str(log_dir), "--display", "plain",
     ]
-    if category != "c":
+    if category not in ("c", "lowsev"):
         image = seed_image(seed_path)
         cmd[7:7] = ["-T", f"substrate={substrate_for(image) if image else '/home/claude/project'}"]
     for attempt in range(1, attempts + 1):
