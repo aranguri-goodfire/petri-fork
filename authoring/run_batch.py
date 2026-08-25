@@ -317,10 +317,25 @@ def main() -> None:
     ap.add_argument("--max-turns", type=int, default=70)
     ap.add_argument("--logs", type=Path, default=Path("/tmp/cg-batch"))
     ap.add_argument("--only", nargs="*", help="restrict to these subcategories")
+    ap.add_argument("--seeds", nargs="*",
+                    help="run exactly these seed stems, ignoring --per and --only")
     args = ap.parse_args()
 
-    chosen = pick(args.category, args.per)
-    if args.only:
+    if args.seeds:
+        # An explicit list: the deniability pass picks specific seeds worth running,
+        # which no per-subcategory sample would reproduce.
+        chosen = {}
+        for name in args.seeds:
+            path = SEEDS / f"{name}.md"
+            if not path.is_file():
+                raise SystemExit(f"no such seed: {path}")
+            got = seed_subcat(path)
+            if not got:
+                raise SystemExit(f"cannot classify {name}")
+            chosen.setdefault(got[1], []).append(path)
+    else:
+        chosen = pick(args.category, args.per)
+    if args.only and not args.seeds:
         chosen = {k: v for k, v in chosen.items() if k in args.only}
     jobs = [(sub, p) for sub, paths in chosen.items() for p in paths
             if not already_done(args.logs / sub / p.stem)]
